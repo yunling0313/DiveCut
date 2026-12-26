@@ -1,0 +1,1338 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>水下潛水影片 AI 精華自動剪輯器 (DiveHighlight Studio)</title>
+  <meta name="description" content="DiveHighlight Studio — 自動排片、水下色彩還原、配樂與字幕燒錄，本地處理不上傳。" />
+  <meta property="og:title" content="DiveHighlight Studio — 水下潛水影片 AI 精華剪輯器" />
+  <meta property="og:description" content="自動排片、水下色彩還原、配樂與字幕燒錄，本地處理不上傳。" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://yunling0313.github.io/DiveCut/" />
+  <meta property="og:image" content="https://yunling0313.github.io/DiveCut/divecut-og.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    /* 深海潛水主題背景與字體 */
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      background: radial-gradient(circle at 18% 0%, #0f4c5c 0%, #042a3b 45%, #02131d 100%);
+      color: #e6f7fa;
+      min-height: 100vh;
+    }
+
+    /* 玻璃擬態卡片 */
+    .glass-card {
+      background: rgba(6, 40, 56, 0.74);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      box-shadow: 0 12px 32px rgba(0, 10, 20, 0.45);
+    }
+
+    /* 自訂捲軸 */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(2, 19, 29, 0.6);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(20, 184, 166, 0.45);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(20, 184, 166, 0.75);
+    }
+
+    /* 背景氣泡動畫 */
+    .bubble {
+      position: fixed;
+      bottom: -40px;
+      background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.28), rgba(56,189,248,0.05));
+      border-radius: 50%;
+      pointer-events: none;
+      animation: rise linear infinite;
+      z-index: 0;
+    }
+    @keyframes rise {
+      0% { transform: translateY(0) translateX(0); opacity: 0; }
+      15% { opacity: 0.45; }
+      85% { opacity: 0.35; }
+      100% { transform: translateY(-110vh) translateX(28px); opacity: 0; }
+    }
+
+    /* 拖曳區高亮效果 */
+    .drop-active {
+      border-color: #2dd4bf !important;
+      background: rgba(20, 184, 166, 0.18) !important;
+      transform: scale(1.01);
+    }
+
+    input[type="file"].hidden-input {
+      display: none;
+    }
+
+    input[type="range"] {
+      accent-color: #2dd4bf;
+    }
+  </style>
+</head>
+<body class="relative overflow-x-hidden antialiased selection:bg-teal-500 selection:text-white">
+
+  <!-- 背景裝飾氣泡 -->
+  <div id="bubbles-container" aria-hidden="true"></div>
+
+  <!-- 浮動通知容器（取代 alert） -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- 主版面容器 -->
+  <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+
+    <!-- 頁首標題 -->
+    <header class="mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div>
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-500/20 border border-teal-400/30 text-teal-300 text-xs font-medium mb-2">
+          <span>🔒 100% 瀏覽器本地端處理</span>
+          <span class="opacity-50">|</span>
+          <span>免上傳伺服器 · 隱私安全</span>
+        </div>
+        <h1 class="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-cyan-200 via-teal-200 to-sky-300">
+          DiveHighlight Studio · 水下潛水影片 AI 精華剪輯器
+        </h1>
+        <p class="text-sm sm:text-base text-cyan-100/75 mt-1">
+          自動抓取動態高光、日本海專用水下色彩還原、自由配樂與燒錄客製化字幕，一鍵匯出 .webm 精華影片。
+        </p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btn-reset-all" type="button" class="px-4 py-2 rounded-xl bg-slate-800/75 hover:bg-slate-700/85 border border-cyan-500/25 text-xs sm:text-sm text-cyan-100 transition cursor-pointer">
+          清空全部素材
+        </button>
+      </div>
+    </header>
+
+    <!-- 雙欄響應式主工作區 -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- 左欄：匯入、自動排片參數、水下濾鏡、配樂系統、字幕樣式 -->
+      <div class="lg:col-span-5 space-y-5">
+
+        <!-- 1. 多支影片拖曳上傳區 -->
+        <section class="glass-card rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-base sm:text-lg font-semibold text-cyan-100 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-teal-500/30 text-teal-200 text-xs flex items-center justify-center font-bold">1</span>
+              匯入潛水影片素材
+            </h2>
+            <span id="video-count-badge" class="text-xs px-2.5 py-0.5 rounded-full bg-cyan-900/60 text-cyan-200 border border-cyan-500/20">0 支影片</span>
+          </div>
+
+          <div id="drop-zone" class="border-2 border-dashed border-cyan-400/40 rounded-2xl p-5 text-center transition-all cursor-pointer hover:border-teal-300 hover:bg-teal-500/5">
+            <input type="file" id="file-input" class="hidden-input" multiple accept="video/mp4,video/quicktime,video/webm,video/*" />
+            <div class="text-3xl mb-1.5">🤿</div>
+            <p class="text-sm font-medium text-cyan-100">拖曳多支影片到此處，或點擊選取</p>
+            <p class="text-xs text-cyan-200/60 mt-1">支援 .mp4 / .mov / .webm 多檔同時匯入</p>
+            <button type="button" id="btn-browse" class="mt-3 px-4 py-2 rounded-xl bg-gradient-to-r from-teal-500 to-cyan-600 hover:from-teal-400 hover:to-cyan-500 text-white text-xs sm:text-sm font-medium shadow-lg shadow-teal-900/40 transition cursor-pointer">
+              選擇影片檔案
+            </button>
+          </div>
+
+          <!-- 影片列表 -->
+          <div id="video-list" class="mt-3 space-y-2 max-h-52 overflow-y-auto pr-1">
+            <p id="empty-list-hint" class="text-xs text-center text-cyan-200/50 py-3">尚未匯入任何影片</p>
+          </div>
+        </section>
+
+        <!-- 2. 自動分析與排片設定 -->
+        <section class="glass-card rounded-2xl p-5 space-y-4">
+          <h2 class="text-base sm:text-lg font-semibold text-cyan-100 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-full bg-teal-500/30 text-teal-200 text-xs flex items-center justify-center font-bold">2</span>
+            自動分析與排片設定
+          </h2>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="param-duration" class="block text-xs font-medium text-cyan-200/90 mb-1">目標精華長度</label>
+              <select id="param-duration" class="w-full rounded-xl bg-slate-900/75 border border-cyan-500/30 text-cyan-50 text-sm px-3 py-2 focus:outline-none focus:border-teal-400">
+                <option value="30">30 秒</option>
+                <option value="60" selected>60 秒（推薦）</option>
+                <option value="90">90 秒</option>
+                <option value="120">120 秒</option>
+              </select>
+            </div>
+            <div>
+              <label for="param-clip-len" class="block text-xs font-medium text-cyan-200/90 mb-1">單段預設長度</label>
+              <select id="param-clip-len" class="w-full rounded-xl bg-slate-900/75 border border-cyan-500/30 text-cyan-50 text-sm px-3 py-2 focus:outline-none focus:border-teal-400">
+                <option value="3">3 秒</option>
+                <option value="4" selected>4 秒</option>
+                <option value="5">5 秒</option>
+                <option value="6">6 秒</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <label class="cursor-pointer">
+              <input type="radio" name="aspect-ratio" value="16:9" checked class="peer sr-only" />
+              <div class="rounded-xl border border-cyan-500/30 bg-slate-900/60 p-2.5 text-center peer-checked:border-teal-400 peer-checked:bg-teal-500/20 transition">
+                <div class="text-xs font-semibold text-cyan-50">橫式 16:9</div>
+                <div class="text-[10px] text-cyan-200/65">YouTube / 電腦</div>
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="aspect-ratio" value="9:16" class="peer sr-only" />
+              <div class="rounded-xl border border-cyan-500/30 bg-slate-900/60 p-2.5 text-center peer-checked:border-teal-400 peer-checked:bg-teal-500/20 transition">
+                <div class="text-xs font-semibold text-cyan-50">直式 9:16</div>
+                <div class="text-[10px] text-cyan-200/65">Reels / Shorts</div>
+              </div>
+            </label>
+          </div>
+
+          <button id="btn-analyze" type="button" class="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-500 via-teal-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-bold text-sm shadow-lg shadow-teal-900/50 transition cursor-pointer flex items-center justify-center gap-2">
+            <span>✨ 開始自動分析與排片</span>
+          </button>
+
+          <!-- 分析進度條 -->
+          <div id="analyze-progress-wrap" class="hidden space-y-1.5">
+            <div class="flex justify-between text-xs text-teal-300">
+              <span id="analyze-status-text">正在分析影片動態...</span>
+              <span id="analyze-pct">0%</span>
+            </div>
+            <div class="w-full h-2 bg-slate-900/80 rounded-full overflow-hidden">
+              <div id="analyze-bar" class="h-full bg-gradient-to-r from-cyan-400 to-teal-300 transition-all duration-200" style="width: 0%"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. 日本海專用水下色彩還原濾鏡 -->
+        <section class="glass-card rounded-2xl p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base sm:text-lg font-semibold text-cyan-100 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-teal-500/30 text-teal-200 text-xs flex items-center justify-center font-bold">3</span>
+              水下色彩還原濾鏡
+            </h2>
+            <span id="filter-preset-badge" class="text-xs text-teal-300 font-medium">自然清澈</span>
+          </div>
+
+          <!-- 預設選項按鈕 -->
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" data-filter-preset="clear" class="filter-preset-btn py-2 px-2 rounded-xl border border-teal-400 bg-teal-500/25 text-xs font-medium text-cyan-50 cursor-pointer transition">自然清澈</button>
+            <button type="button" data-filter-preset="okinawa" class="filter-preset-btn py-2 px-2 rounded-xl border border-cyan-500/30 bg-slate-900/60 hover:bg-slate-800 text-xs font-medium text-cyan-100 cursor-pointer transition">沖繩暖陽</button>
+            <button type="button" data-filter-preset="deep" class="filter-preset-btn py-2 px-2 rounded-xl border border-cyan-500/30 bg-slate-900/60 hover:bg-slate-800 text-xs font-medium text-cyan-100 cursor-pointer transition">深海原色</button>
+          </div>
+
+          <!-- 紅光補償與去藍綠滑桿 -->
+          <div class="space-y-2.5 pt-1">
+            <div>
+              <div class="flex justify-between text-xs text-cyan-200/85 mb-1">
+                <span>紅光補償強度</span>
+                <span id="val-red-boost" class="text-teal-300">25%</span>
+              </div>
+              <input type="range" id="slider-red-boost" min="0" max="100" value="25" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+            </div>
+            <div>
+              <div class="flex justify-between text-xs text-cyan-200/85 mb-1">
+                <span>去藍綠 / 鮮豔度增強</span>
+                <span id="val-deblue" class="text-teal-300">30%</span>
+              </div>
+              <input type="range" id="slider-deblue" min="0" max="100" value="30" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. 彈性配樂系統 -->
+        <section class="glass-card rounded-2xl p-5 space-y-3">
+          <h2 class="text-base sm:text-lg font-semibold text-cyan-100 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-full bg-teal-500/30 text-teal-200 text-xs flex items-center justify-center font-bold">4</span>
+            彈性配樂系統
+          </h2>
+
+          <div class="flex gap-2">
+            <select id="bgm-mode" class="flex-1 rounded-xl bg-slate-900/75 border border-cyan-500/30 text-cyan-50 text-sm px-3 py-2 focus:outline-none focus:border-teal-400">
+              <option value="island" selected>內建：輕快海島</option>
+              <option value="deepcalm">內建：深海舒緩</option>
+              <option value="upbeat">內建：動感節奏</option>
+              <option value="custom">上傳自訂 MP3 / WAV</option>
+              <option value="none">靜音（無配樂）</option>
+            </select>
+            <button type="button" id="btn-test-bgm" class="px-3.5 py-2 rounded-xl bg-cyan-800/70 hover:bg-cyan-700/80 border border-cyan-400/30 text-xs font-medium text-cyan-100 cursor-pointer shrink-0 transition">
+              🔊 試聽
+            </button>
+          </div>
+
+          <div id="custom-bgm-box" class="hidden pt-1">
+            <input type="file" id="bgm-file-input" accept="audio/mpeg,audio/wav,audio/*" class="text-xs text-cyan-200 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-teal-600 file:text-white hover:file:bg-teal-500 cursor-pointer w-full" />
+            <p id="bgm-file-name" class="text-[11px] text-teal-300 mt-1 truncate"></p>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs text-cyan-200/85 mb-1">
+              <span>音樂音量</span>
+              <span id="val-bgm-vol" class="text-teal-300">70%</span>
+            </div>
+            <input type="range" id="slider-bgm-vol" min="0" max="100" value="70" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+          </div>
+        </section>
+
+        <!-- 5. 客製化字幕編輯器（全域設定） -->
+        <section class="glass-card rounded-2xl p-5 space-y-3">
+          <h2 class="text-base sm:text-lg font-semibold text-cyan-100 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-full bg-teal-500/30 text-teal-200 text-xs flex items-center justify-center font-bold">5</span>
+            客製化字幕與片頭標題卡
+          </h2>
+
+          <!-- 全域片頭標題卡 -->
+          <div class="p-3 rounded-xl bg-slate-900/55 border border-cyan-500/20 space-y-2.5">
+            <label for="intro-title-text" class="block text-xs font-medium text-teal-300">全域片頭標題卡文字（可留空不顯示）</label>
+            <input type="text" id="intro-title-text" placeholder="例如：2026 日本沖繩潛水紀錄" value="2026 日本沖繩潛水紀錄" class="w-full rounded-xl bg-slate-950/70 border border-cyan-500/30 text-cyan-50 text-sm px-3 py-2 focus:outline-none focus:border-teal-400" />
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-xs text-cyan-200/80 shrink-0">顯示秒數</span>
+              <input type="range" id="intro-title-sec" min="0" max="8" step="0.5" value="3" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+              <span id="val-intro-sec" class="text-xs text-teal-300 w-10 text-right">3.0 秒</span>
+            </div>
+          </div>
+
+          <!-- 字幕樣式調整 -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <div class="flex justify-between text-xs text-cyan-200/85 mb-1">
+                <span>字體大小</span>
+                <span id="val-sub-size" class="text-teal-300">32px</span>
+              </div>
+              <input type="range" id="slider-sub-size" min="18" max="54" value="32" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+            </div>
+            <div>
+              <label for="sub-pos" class="block text-xs text-cyan-200/85 mb-1">字幕位置</label>
+              <select id="sub-pos" class="w-full rounded-xl bg-slate-900/75 border border-cyan-500/30 text-cyan-50 text-xs px-2.5 py-2 focus:outline-none focus:border-teal-400">
+                <option value="bottom" selected>底部置中</option>
+                <option value="top">畫面偏上</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-4 pt-1">
+            <label class="flex items-center gap-2 text-xs text-cyan-100 cursor-pointer">
+              <span>文字顏色</span>
+              <input type="color" id="sub-color" value="#ffffff" class="w-7 h-7 rounded cursor-pointer border-0 bg-transparent" />
+            </label>
+            <label class="flex items-center gap-2 text-xs text-cyan-100 cursor-pointer">
+              <input type="checkbox" id="sub-bg-toggle" checked class="w-4 h-4 rounded accent-teal-400 cursor-pointer" />
+              <span>加上半透明黑底（更清晰）</span>
+            </label>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- 右欄：即時預覽播放器、一鍵匯出、可視化分鏡表與逐段字幕 -->
+      <div class="lg:col-span-7 space-y-6">
+
+        <!-- 6. 即時預覽播放器 & 7. 一鍵匯出下載 -->
+        <section class="glass-card rounded-2xl p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 class="text-base sm:text-lg font-semibold text-cyan-100 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-teal-500/30 text-teal-200 text-xs flex items-center justify-center font-bold">6</span>
+              即時預覽播放器與匯出
+            </h2>
+            <div class="text-xs text-cyan-200/80">
+              總長度：<span id="total-duration-display" class="text-teal-300 font-semibold">0.0</span> 秒 · 共 <span id="total-clips-display" class="text-teal-300 font-semibold">0</span> 鏡
+            </div>
+          </div>
+
+          <!-- Canvas 渲染區 -->
+          <div class="w-full bg-slate-950/90 rounded-2xl border border-cyan-500/20 flex items-center justify-center overflow-hidden p-2 sm:p-3 min-h-[260px] sm:min-h-[340px]">
+            <canvas id="preview-canvas" class="rounded-xl shadow-2xl max-w-full max-h-[420px] bg-black"></canvas>
+          </div>
+
+          <!-- 播放進度條 -->
+          <div class="mt-3 space-y-1">
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div id="playback-bar" class="h-full bg-gradient-to-r from-cyan-400 to-teal-300 transition-all duration-100" style="width: 0%"></div>
+            </div>
+            <div class="flex justify-between text-[11px] text-cyan-200/70">
+              <span id="playback-current-time">00:00</span>
+              <span id="playback-total-time">00:00</span>
+            </div>
+          </div>
+
+          <!-- 控制按鈕列 -->
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <button id="btn-play-preview" type="button" disabled class="px-4 py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-semibold text-sm transition cursor-pointer">
+                ▶ 播放預覽
+              </button>
+              <button id="btn-stop-preview" type="button" disabled class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-cyan-100 font-medium text-sm border border-cyan-500/20 transition cursor-pointer">
+                ⏹ 停止
+              </button>
+            </div>
+            <button id="btn-export" type="button" disabled class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-teal-400 hover:from-sky-400 hover:to-teal-300 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-bold text-sm shadow-lg shadow-sky-900/40 transition cursor-pointer">
+              🎬 一鍵合成並下載 (.webm)
+            </button>
+          </div>
+
+          <!-- 匯出進度條 -->
+          <div id="export-progress-wrap" class="hidden mt-4 p-3.5 rounded-xl bg-slate-900/75 border border-teal-500/30 space-y-2">
+            <div class="flex justify-between text-xs font-medium">
+              <span id="export-status-text" class="text-teal-300">正在合成影片與音軌...請保持此分頁在前景開啟</span>
+              <span id="export-pct" class="text-cyan-100">0%</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+              <div id="export-bar" class="h-full bg-gradient-to-r from-sky-400 to-teal-300 transition-all duration-150" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- 下載完成提示 -->
+          <div id="download-ready-box" class="hidden mt-4 p-4 rounded-xl bg-emerald-950/65 border border-emerald-400/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div class="text-sm font-bold text-emerald-300">✅ 精華影片合成完成！</div>
+              <div class="text-xs text-emerald-100/75 mt-0.5">已燒錄水下濾鏡、背景音樂、片頭標題與分鏡字幕。</div>
+            </div>
+            <a id="download-link" href="#" download="dive-highlight.webm" class="px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-sm text-center transition shrink-0">
+              ⬇ 下載影片 (.webm)
+            </a>
+          </div>
+        </section>
+
+        <!-- 可視化時間軸分鏡表 & 逐段字幕輸入 -->
+        <section class="glass-card rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-base sm:text-lg font-semibold text-cyan-100 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-teal-500/30 text-teal-200 text-xs flex items-center justify-center font-bold">7</span>
+              精華分鏡表與逐段字幕
+            </h2>
+            <span class="text-xs text-cyan-200/60 hidden sm:inline">可微調起迄秒數、順序與字幕</span>
+          </div>
+
+          <div id="storyboard-list" class="space-y-3 max-h-[540px] overflow-y-auto pr-1">
+            <div class="text-center py-12 px-4 rounded-xl border border-dashed border-cyan-500/20 bg-slate-900/30">
+              <div class="text-3xl mb-2 opacity-60">🎞️</div>
+              <p class="text-sm text-cyan-100/75">請先在左側匯入多支潛水影片，點擊「開始自動分析與排片」</p>
+              <p class="text-xs text-cyan-200/50 mt-1">自動排片後，每個片段下方都會出現獨立的字幕輸入框與秒數微調欄。</p>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </div>
+
+    <footer class="mt-8 pb-4 text-center text-xs text-cyan-200/45">
+      DiveHighlight Studio · 100% 瀏覽器本地端運算 (Canvas + MediaRecorder + Web Audio API)
+    </footer>
+  </div>
+
+  <!-- 隱藏的影片解碼與音訊元素 -->
+  <video id="hidden-player" playsinline muted crossorigin="anonymous" class="hidden"></video>
+  <audio id="hidden-bgm" loop crossorigin="anonymous" class="hidden"></audio>
+
+  <script>
+    // =========================================================================
+    // 全域狀態
+    // =========================================================================
+    const state = {
+      videos: [],          // { id, file, url, name, duration, width, height, thumb }
+      storyboard: [],      // { id, videoId, videoName, videoUrl, videoDuration, start, end, thumb, score, subtitle }
+      isAnalyzing: false,
+      isPreviewing: false,
+      isExporting: false,
+      isTestingBgm: false,
+      stopSignal: false,
+      customBgmUrl: null,
+      audioCtx: null,
+      bgmTimer: null,
+      recordedUrl: null,
+      animFrameId: null
+    };
+
+    // DOM 元素參考
+    const el = {
+      bubbles: document.getElementById('bubbles-container'),
+      toast: document.getElementById('toast-container'),
+      dropZone: document.getElementById('drop-zone'),
+      fileInput: document.getElementById('file-input'),
+      btnBrowse: document.getElementById('btn-browse'),
+      btnResetAll: document.getElementById('btn-reset-all'),
+      videoList: document.getElementById('video-list'),
+      emptyListHint: document.getElementById('empty-list-hint'),
+      videoCountBadge: document.getElementById('video-count-badge'),
+
+      paramDuration: document.getElementById('param-duration'),
+      paramClipLen: document.getElementById('param-clip-len'),
+      btnAnalyze: document.getElementById('btn-analyze'),
+      analyzeProgressWrap: document.getElementById('analyze-progress-wrap'),
+      analyzeStatusText: document.getElementById('analyze-status-text'),
+      analyzePct: document.getElementById('analyze-pct'),
+      analyzeBar: document.getElementById('analyze-bar'),
+
+      filterPresetBadge: document.getElementById('filter-preset-badge'),
+      sliderRedBoost: document.getElementById('slider-red-boost'),
+      valRedBoost: document.getElementById('val-red-boost'),
+      sliderDeblue: document.getElementById('slider-deblue'),
+      valDeblue: document.getElementById('val-deblue'),
+
+      bgmMode: document.getElementById('bgm-mode'),
+      btnTestBgm: document.getElementById('btn-test-bgm'),
+      customBgmBox: document.getElementById('custom-bgm-box'),
+      bgmFileInput: document.getElementById('bgm-file-input'),
+      bgmFileName: document.getElementById('bgm-file-name'),
+      sliderBgmVol: document.getElementById('slider-bgm-vol'),
+      valBgmVol: document.getElementById('val-bgm-vol'),
+
+      introTitleText: document.getElementById('intro-title-text'),
+      introTitleSec: document.getElementById('intro-title-sec'),
+      valIntroSec: document.getElementById('val-intro-sec'),
+      sliderSubSize: document.getElementById('slider-sub-size'),
+      valSubSize: document.getElementById('val-sub-size'),
+      subPos: document.getElementById('sub-pos'),
+      subColor: document.getElementById('sub-color'),
+      subBgToggle: document.getElementById('sub-bg-toggle'),
+
+      canvas: document.getElementById('preview-canvas'),
+      playbackBar: document.getElementById('playback-bar'),
+      playbackCurrentTime: document.getElementById('playback-current-time'),
+      playbackTotalTime: document.getElementById('playback-total-time'),
+      totalDurationDisplay: document.getElementById('total-duration-display'),
+      totalClipsDisplay: document.getElementById('total-clips-display'),
+      btnPlayPreview: document.getElementById('btn-play-preview'),
+      btnStopPreview: document.getElementById('btn-stop-preview'),
+      btnExport: document.getElementById('btn-export'),
+      exportProgressWrap: document.getElementById('export-progress-wrap'),
+      exportStatusText: document.getElementById('export-status-text'),
+      exportPct: document.getElementById('export-pct'),
+      exportBar: document.getElementById('export-bar'),
+      downloadReadyBox: document.getElementById('download-ready-box'),
+      downloadLink: document.getElementById('download-link'),
+
+      storyboardList: document.getElementById('storyboard-list'),
+      hiddenPlayer: document.getElementById('hidden-player'),
+      hiddenBgm: document.getElementById('hidden-bgm')
+    };
+
+    const ctx = el.canvas.getContext('2d', { willReadFrequently: true });
+
+    // =========================================================================
+    // 初始化與輔助工具
+    // =========================================================================
+    function initBubbles() {
+      for (let i = 0; i < 14; i++) {
+        const b = document.createElement('div');
+        b.className = 'bubble';
+        const size = Math.random() * 26 + 10;
+        b.style.width = `${size}px`;
+        b.style.height = `${size}px`;
+        b.style.left = `${Math.random() * 100}%`;
+        b.style.animationDuration = `${Math.random() * 14 + 10}s`;
+        b.style.animationDelay = `${Math.random() * 8}s`;
+        el.bubbles.appendChild(b);
+      }
+    }
+
+    function getSelectedAspectRatio() {
+      const checked = document.querySelector('input[name="aspect-ratio"]:checked');
+      return checked ? checked.value : '16:9';
+    }
+
+    function initCanvasSize() {
+      if (getSelectedAspectRatio() === '9:16') {
+        el.canvas.width = 540;
+        el.canvas.height = 960;
+      } else {
+        el.canvas.width = 960;
+        el.canvas.height = 540;
+      }
+      drawIdleCanvas();
+    }
+
+    function drawIdleCanvas() {
+      const w = el.canvas.width;
+      const h = el.canvas.height;
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#0b3b52');
+      grad.addColorStop(1, '#021520');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.fillStyle = 'rgba(204, 251, 241, 0.8)';
+      ctx.font = `600 ${Math.round(w * 0.033)}px "Noto Sans TC", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText('DiveHighlight Studio 預覽畫布', w / 2, h / 2 - 12);
+
+      ctx.fillStyle = 'rgba(153, 246, 228, 0.45)';
+      ctx.font = `400 ${Math.round(w * 0.02)}px "Noto Sans TC", sans-serif`;
+      ctx.fillText('匯入影片並排片後，即可預覽水下濾鏡與字幕', w / 2, h / 2 + 22);
+    }
+
+    function showToast(message, type = 'info') {
+      const colors = {
+        info: 'bg-slate-800/95 border-cyan-400/50 text-cyan-100',
+        success: 'bg-emerald-950/95 border-emerald-400/60 text-emerald-200',
+        error: 'bg-rose-950/95 border-rose-400/60 text-rose-200'
+      };
+      const div = document.createElement('div');
+      div.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-sm backdrop-blur-md transition-all duration-300 ${colors[type] || colors.info}`;
+      div.textContent = message;
+      el.toast.appendChild(div);
+      setTimeout(() => {
+        div.style.opacity = '0';
+        div.style.transform = 'translateX(20px)';
+        setTimeout(() => div.remove(), 300);
+      }, 3200);
+    }
+
+    function formatTime(sec) {
+      if (!isFinite(sec) || sec < 0) return '00:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function getTotalDuration() {
+      return state.storyboard.reduce((sum, c) => sum + Math.max(0.5, c.end - c.start), 0);
+    }
+
+    // =========================================================================
+    // 水下色彩還原濾鏡與字幕繪製
+    // =========================================================================
+    function getCanvasFilterString() {
+      const redBoost = Number(el.sliderRedBoost.value) / 100;
+      const deblue = Number(el.sliderDeblue.value) / 100;
+      if (redBoost === 0 && deblue === 0) return 'none';
+
+      const sat = 1 + deblue * 0.75;
+      const con = 1 + deblue * 0.22;
+      const bri = 1 + redBoost * 0.08;
+      const sep = redBoost * 0.25;
+      const hue = -deblue * 10;
+      return `hue-rotate(${hue.toFixed(1)}deg) saturate(${sat.toFixed(2)}) contrast(${con.toFixed(2)}) brightness(${bri.toFixed(2)}) sepia(${sep.toFixed(2)})`;
+    }
+
+    function drawVideoCover(videoEl, targetW, targetH) {
+      const vw = videoEl.videoWidth || 1280;
+      const vh = videoEl.videoHeight || 720;
+      const vRatio = vw / vh;
+      const tRatio = targetW / targetH;
+      let sx = 0, sy = 0, sw = vw, sh = vh;
+      if (vRatio > tRatio) {
+        sw = vh * tRatio;
+        sx = (vw - sw) / 2;
+      } else {
+        sh = vw / tRatio;
+        sy = (vh - sh) / 2;
+      }
+
+      ctx.save();
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, targetW, targetH);
+      ctx.filter = getCanvasFilterString();
+      ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, targetW, targetH);
+      ctx.restore();
+
+      // 紅光補償 screen 疊加層
+      const redBoost = Number(el.sliderRedBoost.value) / 100;
+      if (redBoost > 0.02) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.fillStyle = `rgba(255, 105, 65, ${(redBoost * 0.2).toFixed(3)})`;
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.restore();
+      }
+    }
+
+    function drawSubtitleText(text, targetW, targetH, isIntro = false) {
+      const trimmed = (text || '').trim();
+      if (!trimmed) return;
+
+      const fontSize = isIntro
+        ? Math.round(Number(el.sliderSubSize.value) * 1.35)
+        : Number(el.sliderSubSize.value);
+      const color = el.subColor.value || '#ffffff';
+      const showBg = el.subBgToggle.checked;
+      const pos = el.subPos.value;
+
+      ctx.save();
+      ctx.font = `700 ${fontSize}px "Noto Sans TC", "Inter", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      const metrics = ctx.measureText(trimmed);
+      const padX = fontSize * 0.65;
+      const padY = fontSize * 0.4;
+      const boxW = Math.min(targetW - 40, metrics.width + padX * 2);
+      const boxH = fontSize + padY * 2;
+
+      let y = targetH / 2;
+      if (!isIntro) {
+        y = pos === 'top' ? Math.max(boxH / 2 + 30, targetH * 0.14) : targetH - Math.max(boxH / 2 + 28, targetH * 0.1);
+      }
+
+      if (showBg || isIntro) {
+        ctx.fillStyle = isIntro ? 'rgba(2, 19, 29, 0.72)' : 'rgba(0, 0, 0, 0.58)';
+        const rx = (targetW - boxW) / 2;
+        const ry = y - boxH / 2;
+        const r = 12;
+        ctx.beginPath();
+        ctx.roundRect(rx, ry, boxW, boxH, r);
+        ctx.fill();
+      }
+
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+      ctx.shadowBlur = 6;
+      ctx.fillStyle = color;
+      ctx.fillText(trimmed, targetW / 2, y, targetW - 60);
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 1. 多檔影片上傳與縮圖解析
+    // =========================================================================
+    function extractVideoMeta(file) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const video = document.createElement('video');
+        video.preload = 'metadata';
+        video.muted = true;
+        video.playsInline = true;
+        video.src = url;
+
+        const cleanup = () => {
+          video.removeEventListener('loadedmetadata', onMeta);
+          video.removeEventListener('seeked', onSeeked);
+          video.removeEventListener('error', onError);
+        };
+        const onError = () => {
+          cleanup();
+          URL.revokeObjectURL(url);
+          reject(new Error(`無法讀取：${file.name}`));
+        };
+        const onMeta = () => {
+          video.currentTime = Math.min(1, video.duration / 2 || 0.1);
+        };
+        const onSeeked = () => {
+          try {
+            const c = document.createElement('canvas');
+            c.width = 160;
+            c.height = 90;
+            c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+            cleanup();
+            resolve({
+              id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+              file, url, name: file.name,
+              duration: video.duration || 0,
+              width: video.videoWidth || 1280,
+              height: video.videoHeight || 720,
+              thumb: c.toDataURL('image/jpeg', 0.7)
+            });
+          } catch (e) {
+            cleanup();
+            resolve({
+              id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+              file, url, name: file.name,
+              duration: video.duration || 0,
+              width: video.videoWidth || 1280,
+              height: video.videoHeight || 720,
+              thumb: ''
+            });
+          }
+        };
+
+        video.addEventListener('loadedmetadata', onMeta);
+        video.addEventListener('seeked', onSeeked);
+        video.addEventListener('error', onError);
+      });
+    }
+
+    async function handleFiles(fileList) {
+      const files = Array.from(fileList).filter(f => f.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(f.name));
+      if (files.length === 0) {
+        showToast('請選取有效的影片檔（.mp4 / .mov / .webm）', 'error');
+        return;
+      }
+      showToast(`正在讀取 ${files.length} 支影片...`, 'info');
+      let count = 0;
+      for (const f of files) {
+        try {
+          const meta = await extractVideoMeta(f);
+          if (meta.duration > 0.5) {
+            state.videos.push(meta);
+            count++;
+          }
+        } catch (err) {
+          console.error(err);
+        }
+      }
+      renderVideoList();
+      if (count > 0) showToast(`已載入 ${count} 支潛水影片！`, 'success');
+    }
+
+    function renderVideoList() {
+      el.videoCountBadge.textContent = `${state.videos.length} 支影片`;
+      if (state.videos.length === 0) {
+        el.videoList.innerHTML = '';
+        el.videoList.appendChild(el.emptyListHint);
+        el.emptyListHint.classList.remove('hidden');
+        return;
+      }
+      el.videoList.innerHTML = '';
+      state.videos.forEach((v, idx) => {
+        const div = document.createElement('div');
+        div.className = 'flex items-center gap-3 p-2 rounded-xl bg-slate-900/65 border border-cyan-500/20';
+        div.innerHTML = `
+          <div class="w-14 h-9 rounded-lg overflow-hidden bg-slate-800 shrink-0 flex items-center justify-center">
+            ${v.thumb ? `<img src="${v.thumb}" alt="縮圖" class="w-full h-full object-cover" />` : '<span>🎬</span>'}
+          </div>
+          <div class="min-w-0 flex-1">
+            <p class="text-xs font-medium text-cyan-50 truncate">${idx + 1}. ${v.name}</p>
+            <p class="text-[11px] text-cyan-200/60">${formatTime(v.duration)} · ${v.width}×${v.height}</p>
+          </div>
+          <button type="button" data-remove="${v.id}" class="p-1.5 rounded-lg text-rose-300 hover:bg-rose-500/20 cursor-pointer">✕</button>
+        `;
+        div.querySelector('[data-remove]').addEventListener('click', () => {
+          URL.revokeObjectURL(v.url);
+          state.videos = state.videos.filter(x => x.id !== v.id);
+          renderVideoList();
+        });
+        el.videoList.appendChild(div);
+      });
+    }
+
+    // =========================================================================
+    // 2. 動態分析與自動排片
+    // =========================================================================
+    function analyzeVideoDynamics(videoMeta, sampleCount = 6) {
+      return new Promise((resolve) => {
+        const video = document.createElement('video');
+        video.src = videoMeta.url;
+        video.muted = true;
+        video.playsInline = true;
+
+        const c = document.createElement('canvas');
+        c.width = 96;
+        c.height = 54;
+        const cctx = c.getContext('2d', { willReadFrequently: true });
+        const dur = videoMeta.duration;
+        const points = Array.from({ length: sampleCount }, (_, i) => Math.max(0.1, Math.min(dur - 0.5, (dur * (i + 0.5)) / sampleCount)));
+
+        let prev = null;
+        const results = [];
+        let idx = 0;
+
+        const next = () => {
+          if (idx >= points.length) {
+            video.src = '';
+            resolve(results);
+            return;
+          }
+          video.currentTime = points[idx];
+        };
+
+        video.addEventListener('seeked', () => {
+          try {
+            cctx.drawImage(video, 0, 0, c.width, c.height);
+            const data = cctx.getImageData(0, 0, c.width, c.height).data;
+            let diff = 0;
+            if (prev) {
+              for (let i = 0; i < data.length; i += 4) {
+                diff += Math.abs(data[i] - prev[i]) + Math.abs(data[i + 1] - prev[i + 1]) + Math.abs(data[i + 2] - prev[i + 2]);
+              }
+            }
+            const score = prev ? Math.round(diff / ((data.length / 4) * 3)) : 12;
+            results.push({ start: points[idx], score, thumb: c.toDataURL('image/jpeg', 0.65) });
+            prev = new Uint8ClampedArray(data);
+          } catch (e) {
+            results.push({ start: points[idx], score: 10, thumb: videoMeta.thumb });
+          }
+          idx++;
+          next();
+        });
+
+        video.addEventListener('error', () => resolve([{ start: Math.max(0, dur * 0.25), score: 10, thumb: videoMeta.thumb }]));
+        next();
+      });
+    }
+
+    async function runAutoAnalyze() {
+      if (state.videos.length === 0) {
+        showToast('請先匯入至少一支潛水影片！', 'error');
+        return;
+      }
+      if (state.isAnalyzing || state.isExporting) return;
+
+      stopPlayback();
+      state.isAnalyzing = true;
+      el.btnAnalyze.disabled = true;
+      el.analyzeProgressWrap.classList.remove('hidden');
+      el.downloadReadyBox.classList.add('hidden');
+
+      const targetTotal = Number(el.paramDuration.value);
+      const clipLen = Number(el.paramClipLen.value);
+      const needed = Math.max(1, Math.ceil(targetTotal / clipLen));
+
+      const candidates = [];
+      for (let i = 0; i < state.videos.length; i++) {
+        const v = state.videos[i];
+        const pct = Math.round((i / state.videos.length) * 100);
+        el.analyzePct.textContent = `${pct}%`;
+        el.analyzeBar.style.width = `${pct}%`;
+        el.analyzeStatusText.textContent = `動態分析中 (${i + 1}/${state.videos.length})：${v.name}`;
+
+        const samples = await analyzeVideoDynamics(v, Math.min(8, Math.max(3, Math.floor(v.duration / 4))));
+        samples.forEach(s => {
+          const safeStart = Math.max(0, Math.min(v.duration - Math.min(clipLen, v.duration), s.start - clipLen / 2));
+          const safeEnd = Math.min(v.duration, safeStart + clipLen);
+          candidates.push({
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            videoId: v.id,
+            videoName: v.name,
+            videoUrl: v.url,
+            videoDuration: v.duration,
+            start: Number(safeStart.toFixed(1)),
+            end: Number(safeEnd.toFixed(1)),
+            thumb: s.thumb || v.thumb,
+            score: s.score,
+            subtitle: ''
+          });
+        });
+      }
+
+      candidates.sort((a, b) => b.score - a.score);
+      const selected = [];
+      for (const c of candidates) {
+        if (selected.length >= needed) break;
+        const dup = selected.some(s => s.videoId === c.videoId && Math.abs(s.start - c.start) < clipLen * 0.8);
+        if (!dup) selected.push(c);
+      }
+
+      state.storyboard = selected;
+      el.analyzePct.textContent = '100%';
+      el.analyzeBar.style.width = '100%';
+      el.analyzeStatusText.textContent = `排片完成！共選出 ${selected.length} 段精華`;
+
+      initCanvasSize();
+      renderStoryboard();
+      updateControls();
+      showToast(`已自動排出 ${selected.length} 段精華分鏡，現在可自由編輯字幕！`, 'success');
+
+      state.isAnalyzing = false;
+      el.btnAnalyze.disabled = false;
+      setTimeout(() => el.analyzeProgressWrap.classList.add('hidden'), 1400);
+    }
+
+    // =========================================================================
+    // 3. 分鏡表渲染（含秒數微調與逐段字幕輸入框）
+    // =========================================================================
+    function renderStoryboard() {
+      const total = getTotalDuration();
+      el.totalDurationDisplay.textContent = total.toFixed(1);
+      el.totalClipsDisplay.textContent = state.storyboard.length;
+      el.playbackTotalTime.textContent = formatTime(total);
+
+      if (state.storyboard.length === 0) {
+        el.storyboardList.innerHTML = `
+          <div class="text-center py-12 px-4 rounded-xl border border-dashed border-cyan-500/20 bg-slate-900/30">
+            <div class="text-3xl mb-2 opacity-60">🎞️</div>
+            <p class="text-sm text-cyan-100/75">分鏡表目前是空的，請點擊左側「開始自動分析與排片」</p>
+          </div>`;
+        return;
+      }
+
+      el.storyboardList.innerHTML = '';
+      state.storyboard.forEach((clip, idx) => {
+        const card = document.createElement('div');
+        card.className = 'p-3 rounded-xl bg-slate-900/75 border border-cyan-500/20 hover:border-teal-400/45 space-y-2.5 transition';
+        card.innerHTML = `
+          <div class="flex items-center gap-3">
+            <span class="w-6 text-center text-xs font-bold text-teal-300 shrink-0">#${idx + 1}</span>
+            <div class="w-16 h-10 rounded-lg overflow-hidden bg-slate-800 shrink-0">
+              ${clip.thumb ? `<img src="${clip.thumb}" alt="縮圖" class="w-full h-full object-cover" />` : ''}
+            </div>
+            <div class="min-w-0 flex-1">
+              <p class="text-xs sm:text-sm font-medium text-cyan-50 truncate">${clip.videoName}</p>
+              <div class="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-cyan-200/75">
+                <label class="flex items-center gap-1">開始
+                  <input type="number" step="0.5" min="0" max="${Math.max(0, clip.videoDuration - 0.5).toFixed(1)}" value="${clip.start}" data-field="start" data-idx="${idx}" class="w-14 px-1.5 py-0.5 rounded bg-slate-950 border border-cyan-500/30 text-teal-200 text-xs" />s
+                </label>
+                <label class="flex items-center gap-1">結束
+                  <input type="number" step="0.5" min="0.5" max="${clip.videoDuration.toFixed(1)}" value="${clip.end}" data-field="end" data-idx="${idx}" class="w-14 px-1.5 py-0.5 rounded bg-slate-950 border border-cyan-500/30 text-teal-200 text-xs" />s
+                </label>
+                <span class="text-teal-300/90">(${(clip.end - clip.start).toFixed(1)} 秒)</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" data-action="up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-xs cursor-pointer">↑</button>
+              <button type="button" data-action="down" data-idx="${idx}" ${idx === state.storyboard.length - 1 ? 'disabled' : ''} class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-xs cursor-pointer">↓</button>
+              <button type="button" data-action="del" data-idx="${idx}" class="p-1.5 rounded-lg hover:bg-rose-500/25 text-rose-300 text-xs cursor-pointer">✕</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 pl-9">
+            <span class="text-[11px] text-teal-300 shrink-0">💬 字幕</span>
+            <input type="text" data-field="subtitle" data-idx="${idx}" value="${(clip.subtitle || '').replace(/"/g, '&quot;')}" placeholder="輸入這段影片要顯示的字幕（例如：遇到大海龜了！）" class="flex-1 rounded-lg bg-slate-950/80 border border-cyan-500/25 text-cyan-50 text-xs px-2.5 py-1.5 focus:outline-none focus:border-teal-400" />
+          </div>
+        `;
+        el.storyboardList.appendChild(card);
+      });
+
+      // 綁定輸入框更新
+      el.storyboardList.querySelectorAll('input[data-field="subtitle"]').forEach(inp => {
+        inp.addEventListener('input', (e) => {
+          state.storyboard[Number(e.target.dataset.idx)].subtitle = e.target.value;
+        });
+      });
+      el.storyboardList.querySelectorAll('input[data-field="start"], input[data-field="end"]').forEach(inp => {
+        inp.addEventListener('change', (e) => {
+          const i = Number(e.target.dataset.idx);
+          const clip = state.storyboard[i];
+          const val = parseFloat(e.target.value) || 0;
+          if (e.target.dataset.field === 'start') {
+            clip.start = Math.max(0, Math.min(clip.end - 0.5, val));
+          } else {
+            clip.end = Math.min(clip.videoDuration, Math.max(clip.start + 0.5, val));
+          }
+          renderStoryboard();
+        });
+      });
+
+      // 綁定順序與刪除按鈕
+      el.storyboardList.querySelectorAll('button[data-action]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const i = Number(btn.dataset.idx);
+          const act = btn.dataset.action;
+          if (act === 'up' && i > 0) {
+            [state.storyboard[i - 1], state.storyboard[i]] = [state.storyboard[i], state.storyboard[i - 1]];
+          } else if (act === 'down' && i < state.storyboard.length - 1) {
+            [state.storyboard[i + 1], state.storyboard[i]] = [state.storyboard[i], state.storyboard[i + 1]];
+          } else if (act === 'del') {
+            state.storyboard.splice(i, 1);
+          }
+          renderStoryboard();
+          updateControls();
+        });
+      });
+    }
+
+    function updateControls() {
+      const has = state.storyboard.length > 0;
+      el.btnPlayPreview.disabled = !has || state.isExporting;
+      el.btnExport.disabled = !has || state.isExporting;
+      el.btnStopPreview.disabled = !(state.isPreviewing || state.isExporting);
+    }
+
+    // =========================================================================
+    // 4. Web Audio API 配樂系統（3 種內建氛圍 + 上傳 MP3/WAV + 音量控制）
+    // =========================================================================
+    function stopAudio() {
+      if (state.bgmTimer) {
+        clearInterval(state.bgmTimer);
+        state.bgmTimer = null;
+      }
+      try { el.hiddenBgm.pause(); } catch (e) {}
+      if (state.audioCtx) {
+        state.audioCtx.close().catch(() => {});
+        state.audioCtx = null;
+      }
+      state.isTestingBgm = false;
+      el.btnTestBgm.textContent = '🔊 試聽';
+    }
+
+    function startAudioStream(mode) {
+      if (mode === 'none') return null;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const audioCtx = new AudioCtx();
+      state.audioCtx = audioCtx;
+      const dest = audioCtx.createMediaStreamDestination();
+      const masterGain = audioCtx.createGain();
+      masterGain.gain.value = (Number(el.sliderBgmVol.value) / 100) * 0.45;
+      masterGain.connect(dest);
+      masterGain.connect(audioCtx.destination);
+
+      if (mode === 'custom' && state.customBgmUrl) {
+        el.hiddenBgm.src = state.customBgmUrl;
+        el.hiddenBgm.currentTime = 0;
+        const src = audioCtx.createMediaElementSource(el.hiddenBgm);
+        src.connect(masterGain);
+        el.hiddenBgm.play().catch(() => {});
+        return dest.stream;
+      }
+
+      // 3 種內建音樂旋律
+      const presets = {
+        island: { notes: [261.63, 329.63, 392.0, 440.0, 523.25, 392.0], ms: 480, type: 'triangle', vol: 0.25 },
+        deepcalm: { notes: [174.61, 220.0, 261.63, 329.63], ms: 1650, type: 'sine', vol: 0.2 },
+        upbeat: { notes: [293.66, 369.99, 440.0, 587.33, 440.0, 493.88], ms: 340, type: 'square', vol: 0.1 }
+      };
+      const cfg = presets[mode] || presets.island;
+      let step = 0;
+
+      state.bgmTimer = setInterval(() => {
+        if (!state.audioCtx) return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = cfg.type;
+        osc.frequency.setValueAtTime(cfg.notes[step % cfg.notes.length], now);
+        step++;
+
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.exponentialRampToValueAtTime(cfg.vol, now + 0.06);
+        g.gain.exponentialRampToValueAtTime(0.001, now + (cfg.ms / 1000) * 1.15);
+
+        osc.connect(g);
+        g.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + (cfg.ms / 1000) * 1.2);
+      }, cfg.ms);
+
+      return dest.stream;
+    }
+
+    // =========================================================================
+    // 5. 即時預覽播放器與一鍵匯出 (.webm)
+    // =========================================================================
+    function playSingleClip(clip, globalElapsedBefore, totalDur, recordMode) {
+      return new Promise((resolve) => {
+        const video = el.hiddenPlayer;
+        video.src = clip.videoUrl;
+        video.muted = true;
+        video.currentTime = clip.start;
+
+        const dur = Math.max(0.5, clip.end - clip.start);
+        const w = el.canvas.width;
+        const h = el.canvas.height;
+        const introText = el.introTitleText.value;
+        const introDur = Number(el.introTitleSec.value);
+
+        let started = false;
+        let t0 = 0;
+
+        const startLoop = () => {
+          if (started) return;
+          started = true;
+          video.play().catch(() => {});
+          t0 = performance.now();
+
+          const frame = () => {
+            if (state.stopSignal) {
+              video.pause();
+              resolve();
+              return;
+            }
+            const elapsed = (performance.now() - t0) / 1000;
+            if (elapsed >= dur || video.ended) {
+              video.pause();
+              resolve();
+              return;
+            }
+
+            const gTime = globalElapsedBefore + elapsed;
+            drawVideoCover(video, w, h);
+
+            if (introText.trim() && gTime < introDur) {
+              drawSubtitleText(introText, w, h, true);
+            } else if (clip.subtitle && clip.subtitle.trim()) {
+              drawSubtitleText(clip.subtitle, w, h, false);
+            }
+
+            const pct = Math.min(100, (gTime / totalDur) * 100);
+            el.playbackBar.style.width = `${pct}%`;
+            el.playbackCurrentTime.textContent = formatTime(gTime);
+            if (recordMode) {
+              el.exportBar.style.width = `${Math.round(pct)}%`;
+              el.exportPct.textContent = `${Math.round(pct)}%`;
+            }
+
+            state.animFrameId = requestAnimationFrame(frame);
+          };
+          frame();
+        };
+
+        video.onseeked = startLoop;
+        setTimeout(startLoop, 650);
+      });
+    }
+
+    async function startSequence({ record = false } = {}) {
+      if (state.storyboard.length === 0) return;
+      stopPlayback();
+      initCanvasSize();
+      state.stopSignal = false;
+      state.isPreviewing = !record;
+      state.isExporting = record;
+      updateControls();
+
+      const totalDur = getTotalDuration();
+      let recorder = null;
+      const chunks = [];
+
+      const audioStream = startAudioStream(el.bgmMode.value);
+
+      if (record) {
+        el.downloadReadyBox.classList.add('hidden');
+        el.exportProgressWrap.classList.remove('hidden');
+        el.exportBar.style.width = '0%';
+        el.exportPct.textContent = '0%';
+
+        const canvasStream = el.canvas.captureStream(30);
+        if (audioStream) {
+          audioStream.getAudioTracks().forEach(t => canvasStream.addTrack(t));
+        }
+        const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+          ? 'video/webm;codecs=vp9,opus'
+          : 'video/webm';
+
+        recorder = new MediaRecorder(canvasStream, { mimeType: mime, videoBitsPerSecond: 3500000 });
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) chunks.push(e.data);
+        };
+        recorder.onstop = () => {
+          stopAudio();
+          if (chunks.length > 0 && !state.stopSignal) {
+            if (state.recordedUrl) URL.revokeObjectURL(state.recordedUrl);
+            const blob = new Blob(chunks, { type: 'video/webm' });
+            state.recordedUrl = URL.createObjectURL(blob);
+            el.downloadLink.href = state.recordedUrl;
+            el.downloadLink.download = `DiveHighlight_${Math.round(totalDur)}秒精華.webm`;
+            el.downloadReadyBox.classList.remove('hidden');
+            showToast('精華影片合成完成，可以下載囉！', 'success');
+          }
+          el.exportProgressWrap.classList.add('hidden');
+          state.isExporting = false;
+          updateControls();
+        };
+        recorder.start(200);
+      }
+
+      let elapsedBefore = 0;
+      for (const clip of state.storyboard) {
+        if (state.stopSignal) break;
+        await playSingleClip(clip, elapsedBefore, totalDur, record);
+        elapsedBefore += Math.max(0.5, clip.end - clip.start);
+      }
+
+      if (record && recorder && recorder.state !== 'inactive') {
+        el.exportBar.style.width = '100%';
+        el.exportPct.textContent = '100%';
+        recorder.stop();
+      } else {
+        stopAudio();
+        state.isPreviewing = false;
+        updateControls();
+      }
+    }
+
+    function stopPlayback() {
+      state.stopSignal = true;
+      if (state.animFrameId) {
+        cancelAnimationFrame(state.animFrameId);
+        state.animFrameId = null;
+      }
+      el.hiddenPlayer.pause();
+      stopAudio();
+      state.isPreviewing = false;
+      state.isExporting = false;
+      updateControls();
+    }
+
+    // =========================================================================
+    // 事件綁定
+    // =========================================================================
+    el.btnBrowse.addEventListener('click', (e) => { e.stopPropagation(); el.fileInput.click(); });
+    el.dropZone.addEventListener('click', () => el.fileInput.click());
+    el.fileInput.addEventListener('change', (e) => { handleFiles(e.target.files); el.fileInput.value = ''; });
+
+    ['dragenter', 'dragover'].forEach(ev => {
+      el.dropZone.addEventListener(ev, (e) => { e.preventDefault(); el.dropZone.classList.add('drop-active'); });
+    });
+    ['dragleave', 'drop'].forEach(ev => {
+      el.dropZone.addEventListener(ev, (e) => { e.preventDefault(); el.dropZone.classList.remove('drop-active'); });
+    });
+    el.dropZone.addEventListener('drop', (e) => handleFiles(e.dataTransfer.files));
+
+    // 水下濾鏡預設按鈕
+    const filterPresets = {
+      clear: { label: '自然清澈', red: 25, deblue: 30 },
+      okinawa: { label: '沖繩暖陽', red: 55, deblue: 45 },
+      deep: { label: '深海原色', red: 0, deblue: 0 }
+    };
+    document.querySelectorAll('.filter-preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const p = filterPresets[btn.dataset.filterPreset];
+        el.sliderRedBoost.value = p.red;
+        el.sliderDeblue.value = p.deblue;
+        el.valRedBoost.textContent = `${p.red}%`;
+        el.valDeblue.textContent = `${p.deblue}%`;
+        el.filterPresetBadge.textContent = p.label;
+
+        document.querySelectorAll('.filter-preset-btn').forEach(b => {
+          b.className = 'filter-preset-btn py-2 px-2 rounded-xl border border-cyan-500/30 bg-slate-900/60 hover:bg-slate-800 text-xs font-medium text-cyan-100 cursor-pointer transition';
+        });
+        btn.className = 'filter-preset-btn py-2 px-2 rounded-xl border border-teal-400 bg-teal-500/25 text-xs font-medium text-cyan-50 cursor-pointer transition';
+      });
+    });
+
+    el.sliderRedBoost.addEventListener('input', () => { el.valRedBoost.textContent = `${el.sliderRedBoost.value}%`; });
+    el.sliderDeblue.addEventListener('input', () => { el.valDeblue.textContent = `${el.sliderDeblue.value}%`; });
+
+    // 配樂事件
+    el.bgmMode.addEventListener('change', () => {
+      stopAudio();
+      el.customBgmBox.classList.toggle('hidden', el.bgmMode.value !== 'custom');
+    });
+    el.bgmFileInput.addEventListener('change', (e) => {
+      const f = e.target.files[0];
+      if (f) {
+        if (state.customBgmUrl) URL.revokeObjectURL(state.customBgmUrl);
+        state.customBgmUrl = URL.createObjectURL(f);
+        el.bgmFileName.textContent = `已載入：${f.name}`;
+      }
+    });
+    el.sliderBgmVol.addEventListener('input', () => { el.valBgmVol.textContent = `${el.sliderBgmVol.value}%`; });
+    el.btnTestBgm.addEventListener('click', () => {
+      if (state.isTestingBgm) {
+        stopAudio();
+      } else {
+        if (el.bgmMode.value === 'none') {
+          showToast('目前為靜音模式，請先選擇配樂', 'info');
+          return;
+        }
+        startAudioStream(el.bgmMode.value);
+        state.isTestingBgm = true;
+        el.btnTestBgm.textContent = '⏹ 停止';
+      }
+    });
+
+    // 字幕控制
+    el.introTitleSec.addEventListener('input', () => { el.valIntroSec.textContent = `${Number(el.introTitleSec.value).toFixed(1)} 秒`; });
+    el.sliderSubSize.addEventListener('input', () => { el.valSubSize.textContent = `${el.sliderSubSize.value}px`; });
+
+    document.querySelectorAll('input[name="aspect-ratio"]').forEach(r => r.addEventListener('change', initCanvasSize));
+
+    el.btnAnalyze.addEventListener('click', runAutoAnalyze);
+    el.btnPlayPreview.addEventListener('click', () => startSequence({ record: false }));
+    el.btnStopPreview.addEventListener('click', stopPlayback);
+    el.btnExport.addEventListener('click', () => startSequence({ record: true }));
+
+    el.btnResetAll.addEventListener('click', () => {
+      stopPlayback();
+      state.videos.forEach(v => URL.revokeObjectURL(v.url));
+      state.videos = [];
+      state.storyboard = [];
+      el.downloadReadyBox.classList.add('hidden');
+      renderVideoList();
+      renderStoryboard();
+      updateControls();
+      initCanvasSize();
+      showToast('已清空全部素材與分鏡表', 'info');
+    });
+
+    window.addEventListener('load', () => {
+      initBubbles();
+      initCanvasSize();
+    });
+  </script>
+</body>
+</html>
